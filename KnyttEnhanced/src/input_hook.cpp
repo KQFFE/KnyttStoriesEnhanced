@@ -1,4 +1,5 @@
 #include "input_hook.h"
+#include "graphics_hook.h"
 
 #pragma comment(lib, "xinput.lib")
 
@@ -86,6 +87,9 @@ DWORD WINAPI ControllerInput::Run(LPVOID)
 {
     unsigned int pressed = 0;
     for (;;) {
+        if (const wchar_t* message = GraphicsHook::TakeFailure()) {
+            MessageBoxW(nullptr, message, L"Knytt Enhanced", MB_OK | MB_ICONWARNING);
+        }
         DWORD foregroundProcess = 0;
         HWND foreground = GetForegroundWindow();
         if (foreground) GetWindowThreadProcessId(foreground, &foregroundProcess);
