@@ -72,14 +72,14 @@ std::string Config::GetPrivateProfileString(const char* section, const char* key
 {
     std::string path = GetConfigPath();
     char buffer[256] = {0};
-    GetPrivateProfileStringA(section, key, defaultValue, buffer, sizeof(buffer), path.c_str());
+    ::GetPrivateProfileStringA(section, key, defaultValue, buffer, sizeof(buffer), path.c_str());
     return std::string(buffer);
 }
 
 int Config::GetPrivateProfileInt(const char* section, const char* key, int defaultValue)
 {
     std::string path = GetConfigPath();
-    return GetPrivateProfileIntA(section, key, defaultValue, path.c_str());
+    return ::GetPrivateProfileIntA(section, key, defaultValue, path.c_str());
 }
 
 float Config::GetPrivateProfileFloat(const char* section, const char* key, float defaultValue)
@@ -92,7 +92,7 @@ float Config::GetPrivateProfileFloat(const char* section, const char* key, float
 void Config::WritePrivateProfileString(const char* section, const char* key, const char* value)
 {
     std::string path = GetConfigPath();
-    WritePrivateProfileStringA(section, key, value, path.c_str());
+    ::WritePrivateProfileStringA(section, key, value, path.c_str());
 }
 
 void Config::WritePrivateProfileInt(const char* section, const char* key, int value)

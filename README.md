@@ -1,44 +1,57 @@
 # Knytt Stories Enhanced
 
-A reverse-engineered enhancement mod for Knytt Stories with gamepad support, settings menu, and graphics improvements.
+An experimental enhancement project for Knytt Stories. The original game can be launched with `Knytt Stories.exe`.
 
-## ✨ Features
+## Project status
 
-- **Gamepad Support** — Xbox/DirectInput controller integration with full button mapping
-- **Settings Menu** — Adjust volume, display mode (windowed/fullscreen/borderless), and graphics quality
-- **Graphics Options** — Toggle between Legacy and Upscaled & Sharpened rendering
-- **Configuration Persistence** — All settings saved to INI file
+Xbox controller input is experimental. Movement and jumping have been checked in-game; the other mappings need further testing. An in-game settings menu, volume and display controls, and upscaling and sharpening are not implemented.
 
-## 🎮 Controls
-
-**Gamepad:**
-- Left Stick / D-Pad: Move
-- A Button: Jump
-- B Button: Dash/Interaction
-- Y Button: Toggle Settings Menu
-- LT/RT: Volume adjustment
-
-**Keyboard:**
-- Arrow keys: Move
-- Space: Jump
-- Z: Dash/Interaction
+The documents in `KnyttEnhanced` may describe planned behavior rather than working features.
 
 ## 🏗️ Building
 
 ### Requirements
-- Visual Studio 2019+ (Community Edition)
-- Windows SDK 10.0+
-- C++ workload
+- Visual Studio or Build Tools with C++ build tools and a Windows SDK
 
 ### Build Command
+From a Visual Studio Developer PowerShell with the v143 toolset installed:
+
 ```powershell
 cd KnyttEnhanced
-msbuild KnyttEnhanced.sln /p:Configuration=Release /p:Platform=Win32
+msbuild KnyttEnhanced.sln /p:Configuration=Release /p:Platform=Win32 /p:PlatformToolset=v143
 ```
 
-Output: `KnyttEnhanced\Release\KnyttEnhanced.dll` and `KnyttEnhancedLauncher.exe`
+This builds the launcher and DLL in `KnyttEnhanced\Release`.
 
-See [KnyttEnhanced/BUILD.md](KnyttEnhanced/BUILD.md) for detailed instructions.
+## Experimental Xbox controller support
+
+Run `KnyttEnhanced\Release\KnyttEnhancedLauncher.exe` with `KnyttEnhanced.dll` alongside it. The launcher starts the original game from the repository root and loads the controller bridge into its runtime. Keep the game focused for controller input.
+
+The current mapping sends these keyboard keys:
+
+| Xbox control | Key |
+| --- | --- |
+| Left stick / D-pad | Arrow keys |
+| A | S |
+| X / RB | A |
+| B | D |
+| Y | W |
+| LB | Q |
+| View / Back | M |
+| Menu / Start | Escape |
+
+This is limited to XInput controllers. Compatibility with other controllers has not been verified.
+
+### Controller mapping tests
+
+From a Visual Studio Developer PowerShell in `KnyttEnhanced`:
+
+```powershell
+cl /nologo /EHsc /std:c++17 /Fe:controller-tests.exe tests\input_tests.cpp src\input_hook.cpp user32.lib
+.\controller-tests.exe
+```
+
+These tests cover button mappings, the stick deadzone, diagonal movement, and conflicting directions.
 
 ## 📖 Documentation
 

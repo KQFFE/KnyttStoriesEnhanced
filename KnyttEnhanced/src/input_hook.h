@@ -1,57 +1,24 @@
 #pragma once
+
 #include <windows.h>
-#include <dinput.h>
-#include "config.h"
+#include <Xinput.h>
 
-class InputHook
+namespace ControllerInput
 {
-public:
-    InputHook(Config* config);
-    ~InputHook();
-
-    void Install();
-    void Update();
-
-    // Gamepad state
-    struct GamepadState
-    {
-        float leftStickX;
-        float leftStickY;
-        float rightStickX;
-        float rightStickY;
-        float leftTrigger;
-        float rightTrigger;
-        
-        bool buttonA;
-        bool buttonB;
-        bool buttonX;
-        bool buttonY;
-        bool buttonLB;
-        bool buttonRB;
-        bool buttonStart;
-        bool buttonBack;
-        bool buttonLeftThumb;
-        bool buttonRightThumb;
-        bool dpadUp;
-        bool dpadDown;
-        bool dpadLeft;
-        bool dpadRight;
+    enum Key : unsigned int {
+        Up = 1u << 0,
+        Down = 1u << 1,
+        Left = 1u << 2,
+        Right = 1u << 3,
+        Jump = 1u << 4,
+        Walk = 1u << 5,
+        Umbrella = 1u << 6,
+        Hologram = 1u << 7,
+        Info = 1u << 8,
+        Map = 1u << 9,
+        Pause = 1u << 10
     };
 
-    const GamepadState& GetGamepadState() const { return m_gamepadState; }
-    bool IsSettingsMenuOpen() const { return m_settingsMenuOpen; }
-    void ToggleSettingsMenu() { m_settingsMenuOpen = !m_settingsMenuOpen; }
-
-private:
-    Config* m_config;
-    LPDIRECTINPUT8 m_directInput;
-    LPDIRECTINPUTDEVICE8 m_gamepadDevice;
-    GamepadState m_gamepadState;
-    bool m_settingsMenuOpen;
-    int m_deviceCount;
-
-    static BOOL CALLBACK EnumGamepadsCallback(const DIDEVICEINSTANCEA* pdidInstance, VOID* pContext);
-    bool InitializeGamepad();
-    void UpdateGamepadState();
-    void SimulateKeyboardInput(const GamepadState& state);
-};
+    unsigned int MapGamepad(const XINPUT_GAMEPAD& gamepad);
+    DWORD WINAPI Run(LPVOID);
+}
