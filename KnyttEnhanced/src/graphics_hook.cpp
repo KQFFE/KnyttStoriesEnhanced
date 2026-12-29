@@ -162,6 +162,10 @@ namespace
     WNDPROC previousWindowProc = nullptr;
     UINT menuBase = 0;
     bool menuAttempted = false;
+    bool showFps = false;
+    LONGLONG fpsWindowStart = 0;
+    unsigned fpsFrames = 0;
+    std::wstring fpsTitle;
     bool borderless = false;
     bool borderlessRequested = true;
     bool borderlessAttempted = false;
@@ -244,7 +248,29 @@ namespace
         if (!std::wcscmp(value, L"1")) borderlessRequested = true;
         else if (!std::wcscmp(value, L"0")) borderlessRequested = false;
         else return false;
+        showFps = GetPrivateProfileIntW(L"Display", L"ShowFps", 0, settingsPath.c_str()) != 0;
         return true;
+    }
+
+    void CountFrame()
+    {
+        if (!showFps || !menuWindow) return;
+        const LONGLONG now = Counter();
+        if (!now || !frequency) return;
+        if (!fpsWindowStart) fpsWindowStart = now;
+        ++fpsFrames;
+        if (now - fpsWindowStart < frequency) return;
+        if (fpsTitle.empty()) {
+            wchar_t title[256] = {};
+            GetWindowTextW(menuWindow, title, 256);
+            fpsTitle = title;
+        }
+        const double fps = fpsFrames * static_cast<double>(frequency) / (now - fpsWindowStart);
+        wchar_t text[320] = {};
+        swprintf_s(text, L"%s - %.0f FPS", fpsTitle.c_str(), fps);
+        SetWindowTextW(menuWindow, text);
+        fpsWindowStart = now;
+        fpsFrames = 0;
     }
 
     bool ReadSurfaceSize(void* gameWindow, int& width, int& height)
@@ -340,6 +366,7 @@ namespace
 
     void Present(void* window)
     {
+        CountFrame();
         if (!borderless || !window) {
             screen(window);
             return;

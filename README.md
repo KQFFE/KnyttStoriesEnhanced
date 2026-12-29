@@ -14,6 +14,10 @@ Start a level and use **Enhanced** in the game's menu bar to choose 60, 120, 144
 
 In one level, 10-second measurements recorded approximately 50 game updates per second at the 60, 120, 144, 240 and uncapped settings, and approximately 60, 120, 144 and 238 presentation calls per second at the capped settings. These are calls to the game's presentation function, not measurements of frames physically displayed by the monitor. Actual pacing and gameplay behavior can differ across systems and scenes. Uncapped repeatedly renders as fast as possible and can consume substantial CPU; use a cap if that is a concern. VSync is not available, so tearing may occur.
 
+### FPS counter
+
+Set `ShowFps=1` under `[Display]` in `KnyttEnhanced.ini` (default `0`) to append the measured presentation rate to the window title once per second, e.g. `Knytt Stories - 120 FPS`. This counts calls to the game's presentation function, like the measurements above. In borderless mode the title bar is hidden, so the value is visible in the taskbar or Alt+Tab preview, or by switching to windowed mode with F11.
+
 ### Borderless fullscreen
 
 The enhanced launcher defaults to borderless fullscreen at the current monitor's desktop resolution, without changing its display mode. On a 2560 × 1440 monitor, the game's 600 × 240 image is scaled to 2560 × 1024, with black bars above and below to preserve its aspect ratio. The renderer uses the runtime's existing scaling path; it does not add image detail.
