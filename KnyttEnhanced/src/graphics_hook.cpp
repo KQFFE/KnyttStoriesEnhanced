@@ -163,6 +163,7 @@ namespace
     UINT menuBase = 0;
     bool menuAttempted = false;
     bool showFps = false;
+    HHOOK keyboardHook = nullptr;
     LONGLONG fpsWindowStart = 0;
     unsigned fpsFrames = 0;
     std::wstring fpsTitle;
@@ -426,6 +427,17 @@ namespace
         return false;
     }
 
+    // A thread keyboard hook sees F11 whichever window of the game has focus.
+    LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam)
+    {
+        if (code == HC_ACTION && wParam == VK_F11 && !(lParam & (1L << 30)) && !(lParam & (1L << 31)) &&
+            menuWindow && (borderless || currentWindow)) {
+            SetBorderless(!borderless);
+            return 1;
+        }
+        return CallNextHookEx(nullptr, code, wParam, lParam);
+    }
+
     LRESULT CALLBACK SettingsWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
         if (borderless && message == WM_ERASEBKGND) {
@@ -434,10 +446,6 @@ namespace
                 FillRect(reinterpret_cast<HDC>(wParam), &client,
                     static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)))) return 1;
             OutputDebugStringW(L"[KnyttEnhanced] Could not paint the borderless background.\n");
-        }
-        if (message == WM_KEYDOWN && wParam == VK_F11 && !(lParam & (1L << 30))) {
-            SetBorderless(!borderless);
-            return 0;
         }
         if (message == WM_COMMAND && !HIWORD(wParam) && !lParam && LOWORD(wParam) == menuBase + 5) {
             SetBorderless(!borderless);
@@ -464,6 +472,8 @@ namespace
             OutputDebugStringW(L"[KnyttEnhanced] Could not restore the window before closing.\n");
         WNDPROC previous = previousWindowProc;
         if (message == WM_NCDESTROY && window == menuWindow) {
+            if (keyboardHook) UnhookWindowsHookEx(keyboardHook);
+            keyboardHook = nullptr;
             menuWindow = nullptr;
             frameMenu = nullptr;
             previousWindowProc = nullptr;
@@ -552,6 +562,11 @@ namespace
             return;
         }
         InterlockedExchange(&menuStatus, 12);
+        HMODULE self = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+            GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&KeyboardHook), &self))
+            keyboardHook = SetWindowsHookExW(WH_KEYBOARD, KeyboardHook, self, GetCurrentThreadId());
+        if (!keyboardHook) OutputDebugStringW(L"[KnyttEnhanced] Could not install the F11 keyboard hook.\n");
         if (!DrawMenuBar(window)) ReportFailure(5);
     }
 
