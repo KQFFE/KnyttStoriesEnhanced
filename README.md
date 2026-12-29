@@ -4,9 +4,7 @@ An experimental enhancement project for Knytt Stories. The original game can be 
 
 ## Project status
 
-Xbox controller input is experimental. Movement and jumping have been checked in-game; the other mappings need further testing. An in-game settings menu, volume and display controls, and upscaling and sharpening are not implemented.
-
-The documents in `KnyttEnhanced` may describe planned behavior rather than working features.
+Xbox controller input is experimental. Movement and jumping have been checked in-game; the other mappings need further testing. FPS caps, VSync, upscaling, an in-game settings menu, volume controls and display modes are not implemented. See the [roadmap](ROADMAP.md) for planned work.
 
 ## 🏗️ Building
 
@@ -53,13 +51,11 @@ cl /nologo /EHsc /std:c++17 /Fe:controller-tests.exe tests\input_tests.cpp src\i
 
 These tests cover button mappings, the stick deadzone, diagonal movement, and conflicting directions.
 
-## 📖 Documentation
+### Manual controller checks
 
-- [KnyttEnhanced/00-START-HERE.md](KnyttEnhanced/00-START-HERE.md) — Project overview
-- [KnyttEnhanced/BUILD.md](KnyttEnhanced/BUILD.md) — Build instructions
-- [KnyttEnhanced/TESTING.md](KnyttEnhanced/TESTING.md) — Test procedures
-- [KnyttEnhanced/QUICKSTART.md](KnyttEnhanced/QUICKSTART.md) — Quick reference
-- [KnyttEnhanced/ARCHITECTURE.md](KnyttEnhanced/ARCHITECTURE.md) — System design
+Connect an Xbox controller, launch the game through the enhanced launcher and open a level. Check movement, jumping and each mapped button. Also check keyboard input, switching focus, and disconnecting and reconnecting the controller.
+
+If the game fails to start, ensure the DLL is next to the launcher and the original executable is in the game root. If the controller does not respond, check that Windows detects it and the game window is focused.
 
 ## 📁 Repository Structure
 
@@ -67,9 +63,10 @@ These tests cover button mappings, the stick deadzone, diagonal movement, and co
 ├── KnyttEnhanced/          Enhancement mod source code
 │   ├── src/                C++ implementation
 │   ├── KnyttEnhanced.sln   Visual Studio solution
-│   └── [documentation]
+│   └── tests/              Controller mapping tests
 ├── Data/                   Game assets
 ├── Worlds/                 Game levels
+├── ROADMAP.md              Planned enhancements
 └── [game executables]
 ```
 
