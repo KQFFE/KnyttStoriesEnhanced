@@ -1,0 +1,67 @@
+# Build artifacts
+*.exe
+*.dll
+*.lib
+*.obj
+*.o
+*.a
+*.so
+*.dylib
+*.pdb
+*.ilk
+*.exp
+
+# Visual Studio
+.vs/
+*.vcxproj.user
+*.sln.user
+bin/
+Debug/
+Release/
+x64/
+x86/
+.sln~
+
+# Compiled binaries (but keep source)
+**/Release/*.exe
+**/Release/*.dll
+**/Debug/*.exe
+**/Debug/*.dll
+
+# User preferences
+*.suo
+*.VC.db
+*.VC.VC.opendb
+
+# OS specific
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# IDE specific
+*.swp
+*.swo
+*~
+.idea/
+.vscode/settings.json
+
+# Game save files (user specific, don't commit)
+Saves/*
+!Saves/.gitkeep
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+
+# Cache files
+.cache/
+*.cache
+
+# INI files generated during gameplay (but keep template)
+KnyttEnhanced.ini
+!KnyttEnhanced.ini.example
+
+# Large binary data that might be generated
+*.bin.bak
