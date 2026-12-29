@@ -11,6 +11,11 @@
 *.ilk
 *.exp
 
+# Original game executables
+!/Knytt Stories.exe
+!/Level Editor.exe
+!/AStrangeDream_102.exe
+
 # Visual Studio
 .vs/
 *.vcxproj.user
