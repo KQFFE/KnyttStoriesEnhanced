@@ -106,7 +106,15 @@ namespace
             return false;
         }
 
-        LPTHREAD_START_ROUTINE loadLibrary = RemoteLoadLibrary(processId);
+        // The runtime may still be initializing its module list right after it starts.
+        LPTHREAD_START_ROUTINE loadLibrary = nullptr;
+        const ULONGLONG moduleDeadline = GetTickCount64() + 10000;
+        for (;;) {
+            SetLastError(0);
+            loadLibrary = RemoteLoadLibrary(processId);
+            if (loadLibrary || GetTickCount64() >= moduleDeadline) break;
+            Sleep(50);
+        }
         if (!loadLibrary) {
             ReportError(L"Could not locate LoadLibraryW in the game runtime.", GetLastError());
             CloseHandle(process);
