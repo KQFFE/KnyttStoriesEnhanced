@@ -11,16 +11,16 @@ Items below are planned unless marked otherwise.
 
 ## Graphics: upscaling
 
-Begin after frame pacing and VSync have been implemented and tested.
-
-- Provide 1920 x 1080, 2560 x 1440 and 3840 x 2160 output options while retaining the legacy mode.
+- Implemented experimentally: borderless output at the monitor's desktop resolution, preserving the game aspect ratio, with F11 to return to windowed mode. The 2560 x 1440 desktop mode has been checked in-game.
+- Investigate the one reported F11 error if it recurs, and test additional displays, DPI settings, monitor changes, focus changes and level transitions.
+- Add explicit 1920 x 1080, 2560 x 1440 and 3840 x 2160 output options while retaining the legacy mode.
 - Preserve the original game's aspect ratio and pixel art; evaluate the requested sharpened appearance without degrading text or sprites.
 - Test visual output, aspect ratio, performance, display changes and restoration to legacy mode.
 
 ## Settings and gameplay
 
 - Expand the native frame-limit menu into accessible in-game settings with keyboard and controller navigation.
-- Implement game volume control and windowed, fullscreen and borderless display modes.
+- Implement game volume control and additional display modes.
 - Persist and validate settings across game launches.
 - Verify all controller bindings, disconnect/reconnect behavior and input release when focus changes.
 

@@ -5,6 +5,17 @@
 
 namespace GraphicsHook
 {
+    struct Viewport
+    {
+        int x;
+        int y;
+        int width;
+        int height;
+    };
+
+    Viewport FitViewport(int width, int height, int sourceWidth, int sourceHeight);
+    int ScaleMouseCoordinate(int coordinate, int sourceSize, int displayedSize);
+
     struct SpritePosition
     {
         uintptr_t sprite;

@@ -22,6 +22,21 @@ int main()
 {
     using GraphicsHook::PositionHistory;
     bool ok = true;
+    const auto wide = GraphicsHook::FitViewport(2560, 1440, 600, 240);
+    ok &= Check(wide.x == 0 && wide.y == 208 && wide.width == 2560 && wide.height == 1024,
+                "fit the game into a 1440p display without stretching");
+    const auto tall = GraphicsHook::FitViewport(600, 1000, 600, 800);
+    ok &= Check(tall.x == 0 && tall.y == 100 && tall.width == 600 && tall.height == 800,
+                "center a shorter viewport");
+    const auto narrow = GraphicsHook::FitViewport(1000, 600, 600, 800);
+    ok &= Check(narrow.x == 275 && narrow.y == 0 && narrow.width == 450 && narrow.height == 600,
+                "center a narrower viewport");
+    const auto invalid = GraphicsHook::FitViewport(0, 1440, 600, 240);
+    ok &= Check(invalid.width == 0 && invalid.height == 0, "reject invalid viewport dimensions");
+    ok &= Check(GraphicsHook::ScaleMouseCoordinate(1280, 600, 2560) == 300 &&
+                GraphicsHook::ScaleMouseCoordinate(1023, 240, 1024) == 239 &&
+                GraphicsHook::ScaleMouseCoordinate(-256, 600, 2560) == -60,
+                "map displayed mouse coordinates back to the game");
     history.BeginFrame();
     ok &= Check(history.Add(Sprite(2, 20, -8, 12)), "add first sprite");
     ok &= Check(history.Add(Sprite(1, 10, 4, 8)), "add second sprite");

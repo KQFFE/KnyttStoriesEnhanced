@@ -11,6 +11,25 @@
 
 namespace GraphicsHook
 {
+    Viewport FitViewport(int width, int height, int sourceWidth, int sourceHeight)
+    {
+        if (width <= 0 || height <= 0 || sourceWidth <= 0 || sourceHeight <= 0)
+            return { 0, 0, 0, 0 };
+        int outputWidth = width;
+        int outputHeight = height;
+        if (static_cast<int64_t>(width) * sourceHeight >
+            static_cast<int64_t>(height) * sourceWidth)
+            outputWidth = static_cast<int>(static_cast<int64_t>(height) * sourceWidth / sourceHeight);
+        else
+            outputHeight = static_cast<int>(static_cast<int64_t>(width) * sourceHeight / sourceWidth);
+        return { (width - outputWidth) / 2, (height - outputHeight) / 2, outputWidth, outputHeight };
+    }
+
+    int ScaleMouseCoordinate(int coordinate, int sourceSize, int displayedSize)
+    {
+        return static_cast<int>(static_cast<int64_t>(coordinate) * sourceSize / displayedSize);
+    }
+
     void PositionHistory::Reset()
     {
         m_sizes[0] = 0;
@@ -112,10 +131,12 @@ namespace
     using NextSpriteFunction = RuntimeSprite* (WINAPI*)(void*, RuntimeSprite*, DWORD);
     using ModifySpriteFunction = RuntimeSprite* (WINAPI*)(void*, RuntimeSprite*, int, int, DWORD);
     using WaitFunction = DWORD (WINAPI*)(DWORD, const HANDLE*, BOOL, DWORD, DWORD);
+    using ScreenToClientFunction = BOOL (WINAPI*)(HWND, LPPOINT);
 
     constexpr DWORD ExcludedFlags = 0x20 | 0x80 | 0x800 | 0x2000 | 0x80000;
     constexpr uintptr_t GameScreenReturn = 0x1a13e;
     constexpr uintptr_t GameWaitReturn = 0x297d;
+    constexpr uintptr_t GameMouseReturn = 0x192d1;
     constexpr int DefaultFps = 120;
     constexpr int GameUpdatesPerSecond = 50;
 
@@ -124,6 +145,7 @@ namespace
     NextSpriteFunction nextSprite = nullptr;
     ModifySpriteFunction modifySprite = nullptr;
     WaitFunction waitForMessages = nullptr;
+    ScreenToClientFunction screenToClient = nullptr;
     GraphicsHook::PositionHistory history;
     volatile LONG gameThread = 0;
     void* currentWindow = nullptr;
@@ -140,6 +162,15 @@ namespace
     WNDPROC previousWindowProc = nullptr;
     UINT menuBase = 0;
     bool menuAttempted = false;
+    bool borderless = false;
+    bool borderlessRequested = true;
+    bool borderlessAttempted = false;
+    LONG_PTR windowStyle = 0;
+    HMENU originalMenu = nullptr;
+    WINDOWPLACEMENT originalPlacement = { sizeof(WINDOWPLACEMENT) };
+    HWND contentWindow = nullptr;
+    RECT originalContentRect = {};
+    int sourceWidth = 0, sourceHeight = 0;
 
     LONGLONG Counter()
     {
@@ -168,7 +199,7 @@ namespace
     void ReportFailure(LONG reason)
     {
         InterlockedCompareExchange(&failure, reason, 0);
-        OutputDebugStringW(L"[KnyttEnhanced] Could not initialize the graphics settings menu.\n");
+        OutputDebugStringW(L"[KnyttEnhanced] A graphics operation failed.\n");
     }
 
     std::wstring ParentDirectory(const std::wstring& path)
@@ -207,7 +238,154 @@ namespace
         else if (!std::wcscmp(value, L"240")) outputFps = 240;
         else if (!std::wcscmp(value, L"0")) outputFps = 0;
         else return false;
+        const DWORD displayRead = GetPrivateProfileStringW(L"Display", L"Borderless", L"1",
+            value, static_cast<DWORD>(sizeof(value) / sizeof(value[0])), settingsPath.c_str());
+        if (!displayRead || displayRead >= sizeof(value) / sizeof(value[0]) - 1) return false;
+        if (!std::wcscmp(value, L"1")) borderlessRequested = true;
+        else if (!std::wcscmp(value, L"0")) borderlessRequested = false;
+        else return false;
         return true;
+    }
+
+    bool ReadSurfaceSize(void* gameWindow, int& width, int& height)
+    {
+        void* surface = nullptr;
+        std::memcpy(&surface, static_cast<unsigned char*>(gameWindow) + 0x32, sizeof(surface));
+        if (!surface) return false;
+        std::memcpy(&width, static_cast<unsigned char*>(surface) + 4, sizeof(width));
+        std::memcpy(&height, static_cast<unsigned char*>(surface) + 8, sizeof(height));
+        return width > 0 && width <= 8192 && height > 0 && height <= 8192;
+    }
+
+    bool ChangeStyle(HWND window, LONG_PTR style)
+    {
+        SetLastError(ERROR_SUCCESS);
+        const LONG_PTR previous = SetWindowLongPtrA(window, GWL_STYLE, style);
+        return previous != 0 || GetLastError() == ERROR_SUCCESS;
+    }
+
+    bool RestoreWindow()
+    {
+        borderless = false;
+        const bool styleRestored = ChangeStyle(menuWindow, windowStyle);
+        const bool menuRestored = SetMenu(menuWindow, originalMenu) != FALSE;
+        const bool placementRestored = SetWindowPlacement(menuWindow, &originalPlacement) != FALSE;
+        const bool frameRestored = SetWindowPos(menuWindow, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
+        const bool contentRestored = !contentWindow || !IsWindow(contentWindow) ||
+            SetWindowPos(contentWindow, nullptr, originalContentRect.left, originalContentRect.top,
+                originalContentRect.right - originalContentRect.left,
+                originalContentRect.bottom - originalContentRect.top,
+                SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+        contentWindow = nullptr;
+        if (menuRestored) DrawMenuBar(menuWindow);
+        return styleRestored && menuRestored && placementRestored && frameRestored && contentRestored;
+    }
+
+    bool ResizeContent(void* gameWindow)
+    {
+        if (!ReadSurfaceSize(gameWindow, sourceWidth, sourceHeight)) return false;
+        HWND child = nullptr;
+        std::memcpy(&child, static_cast<unsigned char*>(gameWindow) + 4, sizeof(child));
+        if (!child || GetParent(child) != menuWindow || !IsWindow(child)) return false;
+        RECT bounds = {};
+        if (!GetWindowRect(child, &bounds)) return false;
+        SetLastError(ERROR_SUCCESS);
+        if (!MapWindowPoints(HWND_DESKTOP, menuWindow, reinterpret_cast<POINT*>(&bounds), 2) &&
+            GetLastError() != ERROR_SUCCESS) return false;
+        contentWindow = child;
+        RECT parent = {};
+        if (!GetClientRect(menuWindow, &parent)) return false;
+        const GraphicsHook::Viewport viewport = GraphicsHook::FitViewport(
+            parent.right, parent.bottom, sourceWidth, sourceHeight);
+        if (viewport.width <= 0 || viewport.height <= 0) return false;
+        if (bounds.left == viewport.x && bounds.top == viewport.y &&
+            bounds.right - bounds.left == viewport.width &&
+            bounds.bottom - bounds.top == viewport.height) return true;
+        return SetWindowPos(child, nullptr, viewport.x, viewport.y, viewport.width, viewport.height,
+            SWP_NOZORDER | SWP_NOACTIVATE) != FALSE;
+    }
+
+    bool EnterBorderless(void* gameWindow)
+    {
+        if (!menuWindow || !gameWindow || !ReadSurfaceSize(gameWindow, sourceWidth, sourceHeight)) return false;
+        HWND child = nullptr;
+        std::memcpy(&child, static_cast<unsigned char*>(gameWindow) + 4, sizeof(child));
+        if (!child || GetParent(child) != menuWindow || !GetWindowRect(child, &originalContentRect)) return false;
+        SetLastError(ERROR_SUCCESS);
+        if (!MapWindowPoints(HWND_DESKTOP, menuWindow, reinterpret_cast<POINT*>(&originalContentRect), 2) &&
+            GetLastError() != ERROR_SUCCESS) return false;
+        contentWindow = child;
+        MONITORINFO monitor = { sizeof(monitor) };
+        if (!GetMonitorInfoW(MonitorFromWindow(menuWindow, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
+        originalPlacement.length = sizeof(originalPlacement);
+        if (!GetWindowPlacement(menuWindow, &originalPlacement)) return false;
+        SetLastError(ERROR_SUCCESS);
+        windowStyle = GetWindowLongPtrA(menuWindow, GWL_STYLE);
+        if (!windowStyle && GetLastError() != ERROR_SUCCESS) return false;
+        originalMenu = GetMenu(menuWindow);
+        if (!originalMenu || !SetMenu(menuWindow, nullptr)) return false;
+        borderless = true;
+        const LONG_PTR style = (windowStyle & ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX |
+            WS_MAXIMIZEBOX | WS_SYSMENU)) | WS_POPUP;
+        if (!ChangeStyle(menuWindow, style | WS_CLIPCHILDREN) || !SetWindowPos(menuWindow, HWND_TOP,
+            monitor.rcMonitor.left, monitor.rcMonitor.top,
+            monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED) || !ResizeContent(gameWindow)) {
+            if (!RestoreWindow()) OutputDebugStringW(L"[KnyttEnhanced] Could not restore the game window.\n");
+            return false;
+        }
+        return true;
+    }
+
+    void Present(void* window)
+    {
+        if (!borderless || !window) {
+            screen(window);
+            return;
+        }
+        unsigned char* flags = static_cast<unsigned char*>(window) + 0x1c;
+        const bool wasScaled = (*flags & 2) != 0;
+        *flags |= 2;
+        screen(window);
+        if (!wasScaled) *flags &= ~2;
+    }
+
+    BOOL WINAPI ScreenToClientHook(HWND window, LPPOINT point)
+    {
+        const BOOL converted = screenToClient(window, point);
+        const uintptr_t base = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+        if (!converted || reinterpret_cast<uintptr_t>(_ReturnAddress()) - base != GameMouseReturn ||
+            static_cast<LONG>(GetCurrentThreadId()) != InterlockedCompareExchange(&gameThread, 0, 0) ||
+            !borderless || window != contentWindow) return converted;
+        const auto game = *reinterpret_cast<unsigned char**>(base + 0x504fc);
+        const auto app = *reinterpret_cast<unsigned char**>(base + 0x504f4);
+        if (game && app && (game[0x28] & 0x40) && (app[0x14] & 0x10)) return converted;
+        RECT client = {};
+        if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) {
+            ReportFailure(8);
+            return converted;
+        }
+        point->x = GraphicsHook::ScaleMouseCoordinate(point->x, sourceWidth, client.right);
+        point->y = GraphicsHook::ScaleMouseCoordinate(point->y, sourceHeight, client.bottom);
+        return converted;
+    }
+
+    void SetBorderless(bool enabled)
+    {
+        if (enabled == borderless) return;
+        const bool success = enabled ? EnterBorderless(currentWindow) : RestoreWindow();
+        if (!success) {
+            MessageBoxW(menuWindow, L"Could not change the borderless display mode.",
+                        L"Knytt Enhanced", MB_OK | MB_ICONERROR);
+            return;
+        }
+        if (!WritePrivateProfileStringW(L"Display", L"Borderless", enabled ? L"1" : L"0", settingsPath.c_str()))
+            MessageBoxW(menuWindow, L"The display mode changed, but could not be saved.",
+                        L"Knytt Enhanced", MB_OK | MB_ICONWARNING);
+        if (frameMenu && CheckMenuItem(frameMenu, menuBase + 5,
+            MF_BYCOMMAND | (enabled ? MF_CHECKED : MF_UNCHECKED)) == static_cast<DWORD>(-1))
+            OutputDebugStringW(L"[KnyttEnhanced] Could not update the borderless menu checkmark.\n");
     }
 
     bool MenuUsesCommand(HMENU menu, UINT command)
@@ -223,6 +401,21 @@ namespace
 
     LRESULT CALLBACK SettingsWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        if (borderless && message == WM_ERASEBKGND) {
+            RECT client = {};
+            if (GetClientRect(window, &client) &&
+                FillRect(reinterpret_cast<HDC>(wParam), &client,
+                    static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)))) return 1;
+            OutputDebugStringW(L"[KnyttEnhanced] Could not paint the borderless background.\n");
+        }
+        if (message == WM_KEYDOWN && wParam == VK_F11 && !(lParam & (1L << 30))) {
+            SetBorderless(!borderless);
+            return 0;
+        }
+        if (message == WM_COMMAND && !HIWORD(wParam) && !lParam && LOWORD(wParam) == menuBase + 5) {
+            SetBorderless(!borderless);
+            return 0;
+        }
         if (message == WM_COMMAND && !HIWORD(wParam) && !lParam &&
             LOWORD(wParam) >= menuBase && LOWORD(wParam) < menuBase + 5) {
             const int limits[] = { 60, 120, 144, 240, 0 };
@@ -240,6 +433,8 @@ namespace
                 OutputDebugStringW(L"[KnyttEnhanced] Could not update the frame-limit menu checkmark.\n");
             return 0;
         }
+        if (message == WM_CLOSE && borderless && !RestoreWindow())
+            OutputDebugStringW(L"[KnyttEnhanced] Could not restore the window before closing.\n");
         WNDPROC previous = previousWindowProc;
         if (message == WM_NCDESTROY && window == menuWindow) {
             menuWindow = nullptr;
@@ -274,12 +469,12 @@ namespace
         window = rootWindow;
         menuAttempted = true;
         UINT base = 0xe000;
-        for (; base <= 0xeffa; base += 5) {
+        for (; base <= 0xeff9; base += 6) {
             bool used = false;
-            for (UINT id = base; id < base + 5; ++id) used |= MenuUsesCommand(root, id);
+            for (UINT id = base; id < base + 6; ++id) used |= MenuUsesCommand(root, id);
             if (!used) break;
         }
-        if (base > 0xeffa) {
+        if (base > 0xeff9) {
             InterlockedExchange(&menuStatus, 7);
             ReportFailure(5);
             return;
@@ -298,6 +493,8 @@ namespace
             if (!AppendMenuW(popup, MF_STRING, base + i, labels[i])) success = false;
             if (limits[i] == outputFps) selected = i;
         }
+        if (!AppendMenuW(popup, MF_SEPARATOR, 0, nullptr) ||
+            !AppendMenuW(popup, MF_STRING, base + 5, L"Borderless fullscreen\tF11")) success = false;
         if (!success || !CheckMenuRadioItem(popup, base, base + 4, base + selected, MF_BYCOMMAND)) {
             InterlockedExchange(&menuStatus, 9);
             DestroyMenu(popup);
@@ -381,7 +578,7 @@ namespace
     {
         if (!currentWindow || !lastUpdate || !history.Size()) return;
         if (!ValidateSprites(currentWindow)) {
-            screen(currentWindow);
+            Present(currentWindow);
             ResetHistory();
             return;
         }
@@ -401,7 +598,7 @@ namespace
         clearSprites(currentWindow);
         updateSprites(currentWindow);
         drawSprites(currentWindow);
-        screen(currentWindow);
+        Present(currentWindow);
         InterlockedIncrement(&presentations);
         if (interpolated) InterlockedIncrement(&interpolatedFrames);
         for (size_t i = 0; i < history.Size(); ++i) {
@@ -426,32 +623,39 @@ namespace
         }
         if (caller - base != GameScreenReturn || InterlockedCompareExchange(&disabled, 0, 0)) {
             if (ownerThread == thread) ResetHistory();
-            screen(window);
+            Present(window);
             return;
         }
         if (!ownerThread && InterlockedCompareExchange(&gameThread, thread, 0) != 0) {
-            screen(window);
+            Present(window);
             return;
         }
         InstallSettingsMenu(window);
         if (currentWindow && currentWindow != window) ResetHistory();
         currentWindow = window;
+        if (!borderlessAttempted && menuWindow) {
+            borderlessAttempted = true;
+            if (borderlessRequested && !EnterBorderless(window)) ReportFailure(7);
+        } else if (borderless && !ResizeContent(window)) {
+            if (!RestoreWindow()) OutputDebugStringW(L"[KnyttEnhanced] Could not restore the game window.\n");
+            ReportFailure(7);
+        }
         if (!Capture(window)) {
             Fail(1);
-            screen(window);
+            Present(window);
             return;
         }
         InterlockedIncrement(&gameUpdates);
         const LONGLONG now = Counter();
         if (!now) {
             Fail(2);
-            screen(window);
+            Present(window);
             InterlockedIncrement(&presentations);
             return;
         }
         lastUpdate = now;
         if (!nextFrame || !history.Size() || (lastPresentation && now - lastPresentation > frequency / 10)) {
-            screen(window);
+            Present(window);
             lastPresentation = now;
             nextFrame = now + (outputFps ? (frequency + outputFps - 1) / outputFps : 0);
         }
@@ -539,6 +743,21 @@ namespace
         return observed == expected;
     }
 
+    bool MouseInputCompatible(const unsigned char* base)
+    {
+        const unsigned char mouseCall[] = { 0xff, 0x15 };
+        const unsigned char mouseGameFlag[] = { 0xf6, 0x40, 0x28, 0x40 };
+        const unsigned char mouseAppFlag[] = { 0xf6, 0x41, 0x14, 0x10 };
+        uintptr_t gameGlobal = 0, appGlobal = 0;
+        std::memcpy(&gameGlobal, base + 0x192d2, sizeof(gameGlobal));
+        std::memcpy(&appGlobal, base + 0x192e2, sizeof(appGlobal));
+        return std::memcmp(base + 0x192cb, mouseCall, sizeof(mouseCall)) == 0 &&
+            std::memcmp(base + 0x192d6, mouseGameFlag, sizeof(mouseGameFlag)) == 0 &&
+            std::memcmp(base + 0x192e6, mouseAppFlag, sizeof(mouseAppFlag)) == 0 &&
+            gameGlobal == reinterpret_cast<uintptr_t>(base) + 0x504fc &&
+            appGlobal == reinterpret_cast<uintptr_t>(base) + 0x504f4;
+    }
+
     bool SupportedRuntime(HMODULE executable, HMODULE runtime)
     {
         const auto base = reinterpret_cast<unsigned char*>(executable);
@@ -558,7 +777,8 @@ namespace
             nt->FileHeader.TimeDateStamp == 0x46a21d9a && nt->OptionalHeader.SizeOfImage == 0x59000 &&
             runtimeNt->FileHeader.TimeDateStamp == 0x46a2178a && runtimeNt->OptionalHeader.SizeOfImage == 0x4b000 &&
             std::memcmp(base + 0x1a139, screenCall, sizeof(screenCall)) == 0 &&
-            std::memcmp(base + 0x296f, waitCall, sizeof(waitCall)) == 0;
+            std::memcmp(base + 0x296f, waitCall, sizeof(waitCall)) == 0 &&
+            MouseInputCompatible(base);
     }
 }
 
@@ -585,8 +805,14 @@ bool GraphicsHook::Install()
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     waitForMessages = user32 ? reinterpret_cast<WaitFunction>(
         GetProcAddress(user32, "MsgWaitForMultipleObjects")) : nullptr;
+    screenToClient = user32 ? reinterpret_cast<ScreenToClientFunction>(
+        GetProcAddress(user32, "ScreenToClient")) : nullptr;
     void** screenSlot = FindImport(executable, "MMFS2.dll", nullptr, 62);
     void** waitSlot = FindImport(executable, "USER32.dll", "MsgWaitForMultipleObjects", 0);
+    void** mouseSlot = FindImport(executable, "USER32.dll", "ScreenToClient", 0);
+    uintptr_t mouseCallTarget = 0;
+    std::memcpy(&mouseCallTarget, reinterpret_cast<unsigned char*>(executable) + 0x192cd,
+        sizeof(mouseCallTarget));
     LARGE_INTEGER counterFrequency = {};
     if (reinterpret_cast<uintptr_t>(screen) != runtimeBase + 0x6e60 ||
         reinterpret_cast<uintptr_t>(clearSprites) != runtimeBase + 0xcd30 ||
@@ -595,13 +821,20 @@ bool GraphicsHook::Install()
         reinterpret_cast<uintptr_t>(modifySprite) != runtimeBase + 0xb6b0 ||
         reinterpret_cast<uintptr_t>(firstSprite) != runtimeBase + 0xad40 ||
         reinterpret_cast<uintptr_t>(nextSprite) != runtimeBase + 0xad90 ||
-        !waitForMessages || !screenSlot || !waitSlot ||
+        !waitForMessages || !screenToClient || !screenSlot || !waitSlot || !mouseSlot ||
+        mouseCallTarget != reinterpret_cast<uintptr_t>(mouseSlot) ||
         !QueryPerformanceFrequency(&counterFrequency) || counterFrequency.QuadPart < 240) {
         InterlockedExchange(&failure, 4);
         return false;
     }
     frequency = counterFrequency.QuadPart;
+    if (!ReplaceImport(mouseSlot, reinterpret_cast<void*>(screenToClient), reinterpret_cast<void*>(&ScreenToClientHook))) {
+        InterlockedExchange(&failure, 4);
+        return false;
+    }
     if (!ReplaceImport(waitSlot, reinterpret_cast<void*>(waitForMessages), reinterpret_cast<void*>(&WaitHook))) {
+        if (!ReplaceImport(mouseSlot, reinterpret_cast<void*>(&ScreenToClientHook), reinterpret_cast<void*>(screenToClient)))
+            OutputDebugStringW(L"[KnyttEnhanced] Could not restore the mouse-coordinate import.\n");
         InterlockedExchange(&failure, 4);
         return false;
     }
@@ -610,6 +843,8 @@ bool GraphicsHook::Install()
         InterlockedExchange(&active, 0);
         if (!ReplaceImport(waitSlot, reinterpret_cast<void*>(&WaitHook), reinterpret_cast<void*>(waitForMessages)))
             OutputDebugStringW(L"[KnyttEnhanced] Could not restore the message-wait import.\n");
+        if (!ReplaceImport(mouseSlot, reinterpret_cast<void*>(&ScreenToClientHook), reinterpret_cast<void*>(screenToClient)))
+            OutputDebugStringW(L"[KnyttEnhanced] Could not restore the mouse-coordinate import.\n");
         InterlockedExchange(&failure, 4);
         return false;
     }
@@ -624,7 +859,9 @@ const wchar_t* GraphicsHook::TakeFailure()
     case 3: return L"This game runtime is not supported by position smoothing. The original renderer will be used.";
     case 4: return L"Position smoothing could not be initialized. The original renderer will be used.";
     case 5: return L"The frame-limit menu could not be created. Position smoothing remains active.";
-    case 6: return L"Could not load a valid frame limit or locate KnyttEnhanced.ini. The original renderer will be used.";
+    case 6: return L"Could not load valid graphics settings or locate KnyttEnhanced.ini. The original renderer will be used.";
+    case 7: return L"Could not start borderless mode. The game will remain windowed.";
+    case 8: return L"Could not translate mouse coordinates in borderless mode.";
     default: return nullptr;
     }
 }
